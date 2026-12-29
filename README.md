@@ -162,7 +162,7 @@ output that smuggles in its own `SCORE: 1.0` line tends to produce. The
 graded output is wrapped in delimiters the judge is told to respect; this
 raises the bar against prompt injection without eliminating it.
 
-[`example/judge.dart`](example/judge.dart) runs all three outcomes against a
+[`example/judge.dart`](https://github.com/Yusufihsangorgel/llm_eval/blob/main/example/judge.dart) runs all three outcomes against a
 fake judge, with no key and no network: a score above `passAt`, a score below
 it, and a reply that never produces a score line.
 
@@ -273,12 +273,12 @@ and characters XML cannot carry are dropped; a single stray control byte
 would otherwise make the report unreadable to the CI system.
 
 This repository runs that step against itself.
-[`tool/eval.dart`](tool/eval.dart) evaluates a small local model, its cache is
+[`tool/eval.dart`](https://github.com/Yusufihsangorgel/llm_eval/blob/main/tool/eval.dart) evaluates a small local model, its cache is
 committed under `tool/eval_cache/`, and the GitHub runner has no model to call
 and no key to call it with: the job replays the recorded responses, writes both
 reports, and fails if a fixture is missing. The tool is replay-only unless you
 pass `--record`, so a cache miss goes red instead of quietly reaching for a
-model. See [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml).
+model. See [`.github/workflows/ci.yaml`](https://github.com/Yusufihsangorgel/llm_eval/blob/main/.github/workflows/ci.yaml).
 
 ## Catching a regression a pass rate hides
 
