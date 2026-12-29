@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:llm_eval/llm_eval.dart';
 
-/// A stand-in model with canned answers.
+/// An offline fake with canned answers.
 ///
-/// In a real project, bind [ModelCall] to your model client instead: an
-/// OpenAI or Anthropic SDK call, an Ollama HTTP request, or anything
-/// else that turns a prompt into a string.
+/// In a real project, supply a [ModelCall] that takes the prompt, passes it
+/// to your model client or a local HTTP endpoint, and returns the response
+/// text.
 Future<String> fakeModel(String prompt) async {
   if (prompt.contains('capital of France')) {
     return 'The capital of France is Paris.';

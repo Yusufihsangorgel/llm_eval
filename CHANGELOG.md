@@ -15,6 +15,9 @@
   about `eval` were checked against the source of `eval` 0.0.5.
 - The CI gate screenshot description now says the 429 is reported as an
   error. It is still counted in the pass rate as a case that did not pass.
+- Clarified the cache example in `example/ci_gate.dart`: starting with an
+  empty cache, the first run makes four model calls. The second replays three
+  responses from disk and makes one call, which hits another 429.
 
 ## 1.3.2
 
