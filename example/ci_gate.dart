@@ -2,13 +2,13 @@
 //
 // `llm_eval_example.dart` shows the shape of a suite. This one shows the job
 // people actually need done: turn an eval suite into a build step that goes
-// red on a prompt regression, tells a human what broke, tells the CI system
-// which case broke, and costs nothing to rerun.
+// red on a prompt regression and tells people and CI which case broke.
+// It also shows which responses were replayed from disk.
 //
 // Four things happen below, and each maps to something a real pipeline needs:
 //
-//   1. FileResponseCache      run it twice; the second run never calls the
-//                             model, so CI is deterministic and free.
+//   1. FileResponseCache      the second run replays three responses and
+//                             retries the call that threw a 429.
 //   2. report.toMarkdown()    the human view, for a PR comment or job summary.
 //   3. report.toJUnitXml()    the machine view, so the CI UI lists each case.
 //   4. errorCount / passRate  two different reasons to fail, kept apart.
@@ -34,14 +34,14 @@ import 'package:llm_eval/llm_eval.dart';
 
 /// How many times the model was actually called during this run.
 ///
-/// A real cache is invisible from the outside: the report looks the same
-/// whether an answer came from the model or from disk. Counting the calls is
-/// the only honest way to show that the second run is free.
+/// With an empty cache the first run calls the model four times. On the
+/// next run this counter shows only one call: the case that threw is tried
+/// again. The count of responses replayed from disk is reported separately.
 var modelCalls = 0;
 
-/// Stands in for your model client, so this example needs no key and no
-/// network. In a real project this is one OpenAI, Anthropic, Gemini or
-/// Ollama call; everything else on this page stays as it is.
+/// An offline fake, so this example needs no key and no network. In a real
+/// project, use a call through your model client or a local HTTP request;
+/// the suite still takes the same [ModelCall].
 ///
 /// The canned answers are what a *regressed* model returns. Imagine the
 /// answers below arrived after a routine version bump: still fluent, still
@@ -119,20 +119,20 @@ Future<void> main() async {
     ),
   ]);
 
-  // Committing this directory is what makes the eval job free and offline.
-  // This example keeps its cache under example/.eval_cache and .gitignore
-  // excludes it, so the two-run demo starts cold for every reader. A real
-  // project commits it -- this repository commits its own eval cache under
-  // tool/eval_cache for exactly that reason.
+  // This example keeps its cache under example/.eval_cache. The directory
+  // is ignored to keep the initial checkout cold. For replay-only CI,
+  // commit complete recordings and fail on a miss. See tool/eval_cache
+  // for this repository's fixtures. A throwing call leaves no recording
+  // and will be tried again on the next run of this example.
   final cacheDir = Platform.script.resolve('.eval_cache').toFilePath();
   final cache = FileResponseCache(cacheDir);
 
   final report = await suite.run(
     upgradedModel,
     cache: cache,
-    // The model id is part of the cache key. Bump it when you switch models
-    // and every answer re-records; leave it alone and you keep replaying the
-    // answers you already reviewed.
+    // The model id is part of the cache key. Change it when you switch
+    // models. A response can be replayed only when a recording exists
+    // for the same model id and prompt.
     modelId: 'demo-model-v2',
   );
 

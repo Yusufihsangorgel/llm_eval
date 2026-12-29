@@ -39,9 +39,9 @@ var modelCalls = 0;
 /// judge on every case in a large suite.
 var judgeCalls = 0;
 
-/// Stands in for the model under test, so this example needs no key and no
-/// network. In a real project this is your OpenAI, Anthropic, Gemini or
-/// Ollama call, and nothing else on this page changes.
+/// An offline fake for the model under test, so this example needs no key
+/// and no network. Replace it with a [ModelCall] that uses your model client
+/// or makes a local HTTP request.
 Future<String> supportBot(String prompt) async {
   modelCalls++;
 

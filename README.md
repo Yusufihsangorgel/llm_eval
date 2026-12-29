@@ -12,9 +12,9 @@ bump has quietly regressed one answer, one case hit a 429, and the gate goes
 red for the two reasons separately — a rate limit is not a prompt regression
 and folding them together costs you an afternoon.
 
-It is the **second** run: the first calls the model four times, this one calls
-it once. The three answers it did not need came off disk, which is why an eval
-job can run on every pull request without a budget conversation.
+It is the **second** run. The first run makes four model calls. The second
+replays three responses from disk and retries the one call that threw a 429.
+The example uses a fake model and makes no network requests.
 
 `llm_eval` does not talk to any model provider. You hand it one function
 that takes a prompt and returns the model output, and it handles running
@@ -26,12 +26,13 @@ cases concurrently, checking outputs, caching responses, and reporting.
 
 **Instead of plain `package:test`.** You can already call a model inside a test
 and assert on the reply. What that leaves you is everything around it: the
-second run costs another call and can come back different. `llm_eval` keys each
-prompt to a file on disk (`FileResponseCache`, `lib/src/file_response_cache.dart:18`),
-so the rerun is free and byte-identical. `EvalReport.toJUnitXml()`
-(`lib/src/eval_report.dart:203`) writes a report your CI already renders, and
-`diffAgainstBaseline` (`lib/src/baseline.dart:248`) names the case that flipped
-since the last run you accepted.
+second run can make another call and get a different reply. With
+`FileResponseCache` (`lib/src/file_response_cache.dart:18`), a matching cache
+entry replays the same response without calling the model under test.
+To see eval results in your CI test UI, export a JUnit XML report with
+`EvalReport.toJUnitXml()` (`lib/src/eval_report.dart:203`). To see what changed,
+use `diffAgainstBaseline` (`lib/src/baseline.dart:248`) to find cases that
+started or stopped passing since the last run you accepted.
 
 **Instead of `eval`.** Both are pure Dart. The difference is what an eval is:
 in `eval` it is a `package:test` test, and here the suite is a plain function
@@ -52,8 +53,7 @@ The [Alternatives](#alternatives) section has the feature table.
 
 - You have prompts in production and nothing that goes red when one of them
   regresses.
-- The suite has to run on every pull request, so it cannot cost money or return
-  different text each time.
+- You want to replay recorded model responses on every pull request.
 - You want the result in the CI UI as a JUnit file, not in scrollback.
 
 Skip it if you call a model in exactly one place, where a `contains` check in a
@@ -65,8 +65,8 @@ Dart and Flutter apps that call LLMs usually have no automated way to catch
 a prompt regression. Model output is not exact, which rules out plain string
 equality in a unit test. This package covers the middle ground. It gives
 you assertion-style checks for the properties that must hold. For the fuzzy
-parts, there is an optional LLM judge. A response cache keeps CI runs
-deterministic and free.
+parts, there is an optional LLM judge. A response cache lets CI replay
+recorded model output.
 
 ## Quick start
 
@@ -75,7 +75,7 @@ import 'package:llm_eval/llm_eval.dart';
 
 Future<void> main() async {
   // Bind your model. Any Future<String> Function(String prompt) works:
-  // an OpenAI or Anthropic SDK call, an Ollama HTTP request, a fake.
+  // a call through your model client, a local HTTP request, or an offline fake.
   Future<String> model(String prompt) async {
     // ... call your model client here ...
     return 'The capital of France is Paris.';
@@ -108,10 +108,10 @@ Runnable examples ship with the package:
 
 - `dart run example/llm_eval_example.dart` shows the shape of a suite.
 - `dart run example/ci_gate.dart` is the whole CI story in one file: a cached
-  suite, a Markdown report, a JUnit file, and an exit code. Run it twice and
-  the second run stops calling the model. It is deliberately red, because a
-  green example teaches you nothing about what a failure looks like in your CI
-  UI.
+  suite, a Markdown report, a JUnit file, and an exit code. With an empty cache,
+  the first run makes four model calls. The second reads three answers from disk
+  and retries the one call that hit a 429, because failed calls are not cached.
+  Both runs are deliberately red so you can see failures and errors in your CI UI.
 - `dart run example/judge.dart` puts a judge on three outputs and lands one of
   each verdict: a score above the threshold, a score below it, and a judge
   reply with no score in it at all.
@@ -171,9 +171,9 @@ calibrated, they drift across judge models and versions, and they can be
 wrong. Use judges sparingly, pin the judge model, and spot-check its
 verdicts against your own reading.
 
-The judge is a nested model call that `suite.run` does not cache: on a warm
-cache the model under test is skipped but an unwrapped judge fires on every
-run. Wrap the judge in the same cache so it is cached too:
+A hit in the cache passed to `suite.run` skips the model under test, but
+an unwrapped judge still runs whenever its check evaluates the response.
+To cache judge responses separately, wrap the judge:
 
 ```dart
 Check.judge(
@@ -201,17 +201,17 @@ final cache = FileResponseCache('test/llm_cache');
 final report = await suite.run(model, cache: cache, modelId: 'my-model-v1');
 ```
 
-The first run calls the model and stores each response in a file named
-after the SHA-256 of the model id and prompt. Later runs read the cache and
-never call the model. Commit the cache directory and your CI eval job is
-deterministic, offline, and free. Delete the directory, or change
-`modelId`, to re-record.
+A cache miss calls the model under test. If the call returns a response,
+`FileResponseCache` stores it in a file named after the SHA-256 of the model
+id and prompt. Calls that throw are not cached. Later runs skip the model
+only when they find an entry for the same model id and prompt. For offline
+CI, commit a complete set of recordings and make a cache miss fail instead
+of calling a live model. Delete the directory or change `modelId` to re-record.
 
-The cache covers the model under test. A nested call, such as the judge in
-a `Check.judge`, is not cached by `suite.run`, so a warm cache still calls
-the judge unless you wrap it with `cache.wrap(judgeModel, modelId: ...)`
-(see [LLM as judge](#llm-as-judge)). The Markdown report's `cached` column
-likewise describes the model under test rather than any nested judge.
+In the Markdown report, `cached` is `yes` if the first attempt for that case
+reused a cached response from the model under test. It says nothing about judge
+calls: `suite.run` does not cache calls made by `Check.judge`. For offline CI,
+use the wrapper in [LLM as judge](#llm-as-judge) and record every judge call.
 
 A regression test then looks like any other test:
 
@@ -349,9 +349,9 @@ final report = await suite.run(model, repeat: 5);
 print(report.flakinessRate);
 ```
 
-Each case runs five times and the report exposes the fraction of cases
-whose attempts disagree. Measure flakiness without a cache: a warm cache
-returns the same response every time.
+Each case runs five times. The report shows the fraction of cases with at
+least one passing attempt and at least one non-passing attempt. Measure model
+flakiness without a cache: cache hits replay responses instead of sampling the model.
 
 ## Reports
 

@@ -2,8 +2,8 @@
 /// returns the raw text of its response.
 ///
 /// The harness does not ship a model client. Bind this to whatever you
-/// already use: an OpenAI or Anthropic SDK call, a local Ollama HTTP
-/// request, or a canned fake in tests.
+/// already use: a call through your model client, a local HTTP request,
+/// or an offline fake that returns canned answers in tests.
 ///
 /// The harness sends a single user prompt per call. If your model needs
 /// a system prompt or conversation history, encode it in your binding.
